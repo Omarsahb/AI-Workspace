@@ -1,0 +1,16 @@
+{
+  "id": "qwen2.5-coder-3b-instruct-q4_k_m",
+  "name": "Qwen2.5-Coder-3B-Instruct-Q4_K_M",
+  "family": "qwen2.5-coder",
+  "provider": "local",
+  "backend": "local",
+  "source": "huggingface://Qwen/Qwen2.5-Coder-3B-Instruct-GGUF/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+  "size_bytes": 2104932800,
+  "quantization": "Q4_K_M",
+  "capabilities": [
+    "chat"
+  ],
+  "context_window": 8192,
+  "state": "missing",
+  "modified_at": 1798809345
+}

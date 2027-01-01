@@ -37,6 +37,7 @@ async def lifespan(app: FastAPI):
     global manager
     ensure_dirs()
     manager = ProviderManager()
+    await manager.start()
     await seed_builtin_skills()
     await seed_builtin_plugins()
     yield

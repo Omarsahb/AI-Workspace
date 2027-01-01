@@ -20,6 +20,11 @@ from ..db import save_model, set_model_state
 from .base import ChatMessage, ChatResponse, ModelInfo, Provider, ToolSpec
 
 try:  # pragma: no cover - optional heavy dependency
+    import os
+    import llama_cpp as _llama_cpp
+    _lib_dir = os.path.join(os.path.dirname(_llama_cpp.__file__), "lib")
+    if os.path.isdir(_lib_dir):
+        os.add_dll_directory(_lib_dir)
     from llama_cpp import Llama
 except Exception:  # pragma: no cover
     Llama = None
@@ -38,9 +43,61 @@ class LocalProvider(Provider):
         self._instances: dict[str, Any] = {}
         self._lock = asyncio.Lock()
         self._models: dict[str, ModelInfo] = {}
+        self._scan_manifests()
+
+    def _scan_manifests(self) -> None:
+        manifests_dir = MODELS_DIR / "manifests"
+        if not manifests_dir.exists():
+            return
+        import json
+        for p in manifests_dir.glob("*.json"):
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+                mid = data.get("id")
+                if not mid:
+                    continue
+                # check if blob exists
+                path = self._model_dir(mid)
+                has_file = path.exists()
+                if not has_file:
+                    for cand in path.with_suffix(".gguf"), Path(str(path) + ".gguf"):
+                        if cand.exists():
+                            has_file = True
+                            break
+                st = "missing"
+                if has_file:
+                    st = "ready"
+                info = ModelInfo(
+                    id=mid,
+                    name=data.get("name", mid),
+                    family=data.get("family", "llama"),
+                    provider="local",
+                    backend="local",
+                    source=data.get("source"),
+                    size_bytes=int(data.get("size_bytes", 0)),
+                    params_bytes=int(data.get("params_bytes", 0)),
+                    quantization=data.get("quantization"),
+                    capabilities=data.get("capabilities", ["chat"]),
+                    context_window=int(data.get("context_window", 4096)),
+                    state=st,
+                    modified_at=data.get("modified_at"),
+                )
+                self._models[mid] = info
+            except Exception:
+                pass
 
     def _model_dir(self, model_id: str) -> Path:
-        return MODELS_DIR / "blobs" / model_id
+        # Look for a GGUF file matching the model id or its stem
+        blobs = MODELS_DIR / "blobs"
+        for ext in (".gguf",):
+            p = blobs / f"{model_id}{ext}"
+            if p.exists():
+                return p
+        # fallback: scan blobs for any .gguf containing the model id
+        for p in blobs.glob("*.gguf"):
+            if model_id in p.name or p.stem == model_id:
+                return p
+        return blobs / model_id
 
     def _manifest_path(self, model_id: str) -> Path:
         return MODELS_DIR / "manifests" / f"{model_id}.json"
@@ -63,6 +120,12 @@ class LocalProvider(Provider):
             if info is None:
                 raise KeyError(f"unknown model {model_id}")
             path = self._model_dir(model_id)
+            if not path.exists():
+                # fall back to a .gguf file with the model id as its stem
+                for candidate in path.with_suffix(".gguf"), Path(str(path) + ".gguf"):
+                    if candidate.exists():
+                        path = candidate
+                        break
             if not path.exists():
                 raise FileNotFoundError(f"model file missing: {path}")
             await set_model_state(model_id, "loading")

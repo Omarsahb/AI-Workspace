@@ -28,6 +28,10 @@ class ProviderManager:
         self._ensure_config()
         self._bootstrap()
 
+    async def start(self) -> None:
+        """Async initialization."""
+        await self._sync_models_from_db_async()
+
     def _ensure_config(self) -> None:
         ensure_dirs()
         import yaml
@@ -49,18 +53,8 @@ class ProviderManager:
             self.providers["local"] = LocalProvider("local")
         self._sync_models_from_db()
 
-    def _sync_models_from_db(self) -> None:
-        import asyncio
-        try:
-            asyncio.get_event_loop()
-        except RuntimeError:
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-        try:
-            models = loop.run_until_complete(list_models()) if not asyncio.get_event_loop().is_running() else None
-        except RuntimeError:
-            models = None
-        # best-effort; DB may be empty
+    async def _sync_models_from_db_async(self) -> None:
+        models = await list_models()
         if models:
             for m in models:
                 p = self.providers.get(m["provider"])
@@ -71,6 +65,9 @@ class ProviderManager:
                         p.register(ModelInfo(**{k: m[k] for k in ModelInfo.__dataclass_fields__ if k in m}))
                     except Exception:
                         pass
+
+    def _sync_models_from_db(self) -> None:
+        pass
 
     async def list_all_models(self) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []

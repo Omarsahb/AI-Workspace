@@ -222,7 +222,8 @@ async function api(path, opts={}) {
 async function loadModels() {
   try {
     state.models = await api('/api/models');
-  } catch (e) { return; }
+    console.log('Models loaded:', state.models);
+  } catch (e) { console.error('Failed to load models:', e); return; }
   const sel = $('#modelSelect');
   const prev = sel.value;
   sel.innerHTML = '';
@@ -271,8 +272,9 @@ function openConv(id) {
 function newChat() {
   state.convId = null;
   $('#messagesInner').innerHTML = '';
-  $('#empty').style.display = 'flex';
-  $('#messagesInner').appendChild($('#empty'));
+  const emp = $('#empty');
+  if (emp) emp.style.display = 'flex';
+  if (emp) $('#messagesInner').appendChild(emp);
   $('#title').textContent = 'New chat';
   loadConversations();
 }
@@ -295,7 +297,8 @@ function scrollToBottom() {
 function renderMessages(msgs) {
   const inner = $('#messagesInner');
   inner.innerHTML = '';
-  $('#empty').style.display = 'none';
+  const emp = $('#empty');
+  if (emp) emp.style.display = 'none';
   for (const m of msgs) {
     inner.appendChild(renderMessage(m));
   }
@@ -353,11 +356,17 @@ async function send() {
   const input = $('#input');
   const text = input.value.trim();
   if (!text || state.busy) return;
+  if (!state.model) {
+    await loadModels();
+    if (!state.model && state.models.length) {
+      state.model = state.models[0].id;
+    }
+  }
   if (!state.model) { toast('No model selected. Add one via API first.'); return; }
 
   const inner = $('#messagesInner');
-  inner.innerHTML = '';
-  $('#empty').style.display = 'none';
+  const emp = $('#empty');
+  if (emp) emp.style.display = 'none';
 
   // user bubble
   const u = document.createElement('div');
@@ -388,8 +397,7 @@ async function send() {
   state.busy = true;
   $('#sendBtn').disabled = true;
   try {
-    const res = await api('/api/chat', {method: 'POST', body: JSON.stringify(body)});
-    const data = await res.json();
+    const data = await api('/api/chat', {method: 'POST', body: JSON.stringify(body)});
     a.querySelector('.bubble').className = 'bubble assistant';
     a.querySelector('.bubble').textContent = data.message.content;
     if (data.attachments && data.attachments.length) {
@@ -484,7 +492,6 @@ $('#input').addEventListener('keydown', e => {
     send();
   }
 });
-$('#sendBtn').onclick = send;
 $('#imgBtn').onclick = openImgModal;
 $('#imgCancel').onclick = closeImgModal;
 $('#imgGo').onclick = doGenerate;
