@@ -45,11 +45,16 @@ async def add_file(path: str | Path, title: str | None = None) -> dict[str, Any]
     dest = folder / f"{uuid.uuid4().hex}{src.suffix}"
     shutil.copy2(src, dest)
     w, h = _dimensions(dest) if kind == "image" else (None, None)
+    try:
+        rel = str(dest.relative_to(LIBRARY_DIR))
+    except Exception:
+        rel = dest.name
     item = {
         "id": uuid.uuid4().hex,
         "kind": kind,
         "title": title or src.stem,
         "path": str(dest),
+        "url": rel,
         "mime": mimetypes.guess_type(str(dest))[0] or "application/octet-stream",
         "size_bytes": dest.stat().st_size,
         "width": w,

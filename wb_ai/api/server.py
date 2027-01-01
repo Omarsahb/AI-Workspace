@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..config import BASE, DATA_DIR, LIBRARY_DIR, ensure_dirs, VERSION
@@ -19,12 +19,14 @@ from ..db import (count_messages, delete_conversation, delete_library_item,
                   list_messages, list_models, list_plugins, list_skills,
                   save_conversation, save_library_item, save_message, save_model,
                   save_skill)
-from ..library import add_file, get_item, list_items, remove_item, scan_folder
+from ..library import add_file, get_item, list_items, remove_item, save_library_item, scan_folder
+from ..imagegen import generate_image
 from ..plugins import get_plugin_def, list_plugin_defs, seed_builtin_plugins, toggle_plugin
 from ..providers.base import ChatMessage, ToolSpec
 from ..skills import (build_system_prompt, create_skill, get_skill_def,
                       list_skill_defs, remove_skill, seed_builtin_skills,
                       toggle_skill)
+from ..scripts import (list_scripts, upsert_script, get_script, run_script_by_id)
 from ..providers.manager import ProviderManager  # noqa: F401  (kept for import checks)
 
 manager: ProviderManager | None = None
@@ -185,9 +187,20 @@ async def api_chat(request: Request) -> dict[str, Any]:
     resp = await m.chat(model_id, messages, tools=tools,
                        temperature=temperature, max_tokens=max_tokens)
 
+    attachments = []
+    # placeholder image generation when the user asks for an image
+    low = user_text.lower()
+    trigger = ("image" in low and any(k in low for k in ("generate", "create", "draw", "paint", "render", "make")))
+    if trigger:
+        item = generate_image(prompt=user_text, width=512, height=512)
+        await save_library_item(item)
+        attachments.append(item)
+        resp.text = (resp.text + "\n\nImage generated: " + item["title"]).strip()
+
     asst_msg = {"id": uuid4().hex, "conversation_id": conv_id, "role": "assistant",
                 "content": resp.text,
                 "tool_calls": resp.tool_calls or [],
+                "attachments": attachments,
                 "created_at": int(__import__("time").time())}
     await save_message(asst_msg)
 
@@ -195,6 +208,7 @@ async def api_chat(request: Request) -> dict[str, Any]:
         "conversation_id": conv_id,
         "message": {"role": "assistant", "content": resp.text},
         "tool_calls": resp.tool_calls,
+        "attachments": attachments,
         "usage": resp.usage,
     }
 
@@ -286,6 +300,17 @@ async def api_scan_library(request: Request) -> dict[str, Any]:
     items = await scan_folder(body["folder"])
     return {"ok": True, "count": len(items), "items": items}
 
+@app.post("/api/generate-image")
+async def api_generate_image(request: Request) -> dict[str, Any]:
+    body = await request.json()
+    prompt = body.get("prompt", "")
+    width = int(body.get("width", 512))
+    height = int(body.get("height", 512))
+    seed = body.get("seed")
+    item = generate_image(prompt=prompt, width=width, height=height, seed=seed)
+    await save_library_item(item)
+    return {"ok": True, "item": item}
+
 
 @app.get("/api/library/{item_id}")
 async def api_get_library(item_id: str) -> dict[str, Any]:
@@ -302,6 +327,27 @@ async def api_delete_library(item_id: str) -> dict[str, bool]:
         raise HTTPException(status_code=404, detail="item not found")
     return {"ok": True}
 
+
+# ---------- scripts ----------
+@app.get("/api/scripts", name="list_scripts")
+async def api_list_scripts() -> list[dict[str, Any]]:
+    return await list_scripts()
+@app.post("/api/scripts", name="add_script")
+async def api_add_script(request: Request) -> dict[str, Any]:
+    body = await request.json()
+    script = await upsert_script({k: body[k] for k in ("id","name","description","code","enabled") if k in body})
+    return {"ok": True, "script": script}
+@app.get("/api/scripts/{script_id}", name="get_script")
+async def api_get_script(script_id: str) -> dict[str, Any]:
+    s = await get_script(script_id)
+    if s is None:
+        raise HTTPException(status_code=404, detail="script not found")
+    return s
+@app.post("/api/scripts/{script_id}/run", name="run_script")
+async def api_run_script(script_id: str, request: Request) -> dict[str, Any]:
+    body = await request.json()
+    result = await run_script_by_id(script_id, body)
+    return {"ok": True, "result": result.get("result"), "error": result.get("error") if not result.get("ok") else None}
 
 # ---------- legacy ollama-compatible ----------
 @app.get("/api/tags")
