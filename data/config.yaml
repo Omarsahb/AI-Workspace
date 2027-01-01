@@ -1,0 +1,13 @@
+providers:
+  local:
+    kind: local
+  openai:
+    kind: openai
+    api_key: ''
+    models:
+    - gpt-4o-mini
+  anthropic:
+    kind: anthropic
+    api_key: ''
+    models:
+    - claude-sonnet-4-5

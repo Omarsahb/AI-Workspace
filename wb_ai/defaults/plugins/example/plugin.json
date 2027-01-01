@@ -1,0 +1,10 @@
+{
+  "id": "example-plugin",
+  "name": "Example Plugin",
+  "description": "Demonstrates the WB AI plugin manifest format.",
+  "version": "0.1.0",
+  "author": "WB AI",
+  "enabled": true,
+  "hooks": ["on_message", "on_response"],
+  "entry": "main.py"
+}
